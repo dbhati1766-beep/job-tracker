@@ -4,6 +4,8 @@ import express from "express";
 import mongoose from "mongoose";
 import cors from "cors";
 import dotenv from "dotenv";
+import authRoutes from "./routes/authRoutes.js";
+import jobRoutes from "./routes/jobRoutes.js";
 
 // Resolve server/.env reliably even if the server is started from the root folder
 const __filename = fileURLToPath(import.meta.url);
@@ -28,9 +30,29 @@ app.get("/api/health", (req, res) => {
   res.json({ status: "ok", database: dbStatus });
 });
 
+// Routes
+app.use("/api/auth", authRoutes);
+app.use("/api/jobs", jobRoutes);
+
+// Handle invalid JSON bodies with a clear 400 response
+app.use((err, req, res, next) => {
+  if (err instanceof SyntaxError && err.status === 400 && "body" in err) {
+    return res.status(400).json({ message: "Invalid JSON in request body." });
+  }
+  console.error("Unhandled server error:", err.message);
+  return res.status(500).json({ message: "Internal server error." });
+});
+
 // Connect to MongoDB and start the server
 const startServer = async () => {
   const mongoUri = process.env.MONGO_URI;
+  const jwtSecret = process.env.JWT_SECRET;
+
+  if (!jwtSecret || jwtSecret.includes("your_super_secret_jwt_key")) {
+    console.warn(
+      "Warning: JWT_SECRET in server/.env is missing or still a placeholder. Set a strong secret before using auth in production."
+    );
+  }
 
   if (!mongoUri || mongoUri.includes("your_mongodb_connection_string")) {
     console.warn(
