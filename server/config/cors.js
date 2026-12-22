@@ -8,7 +8,7 @@ export const getAllowedOrigins = () => {
 
   return configured
     .split(",")
-    .map((origin) => origin.trim())
+    .map((origin) => origin.trim().replace(/\/+$/, ""))
     .filter(Boolean);
 };
 

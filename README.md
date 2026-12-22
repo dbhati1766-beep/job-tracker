@@ -24,7 +24,9 @@ A responsive full-stack web app built with the **MERN** stack (MongoDB, Express,
 job-tracker/
 ├── .gitignore
 ├── README.md
-├── client/          # React + Vite responsive website
+├── client/          # React + Vite responsive website (Vercel)
+│   ├── .env.example
+│   ├── vercel.json
 │   ├── src/
 │   │   ├── api/
 │   │   ├── components/
@@ -32,7 +34,7 @@ job-tracker/
 │   │   ├── pages/
 │   │   └── utils/
 │   └── vite.config.js
-└── server/          # Express + Mongoose + Socket.io API
+└── server/          # Express + Mongoose + Socket.io API (Render)
     ├── .env.example
     ├── config/
     ├── middleware/
@@ -79,6 +81,8 @@ CLIENT_URL=http://localhost:5173
 - `CLIENT_URL`: Allowed frontend origin(s) for CORS and Socket.io (comma-separated if you have more than one). Defaults to `http://localhost:5173`.
 - `PORT`: Backend port (defaults to `5000`).
 
+For local development, **you do not need a `client/.env` file** — Vite automatically proxies `/api` and `/socket.io` to `http://localhost:5000`. In production, see [client/.env.example](client/.env.example) and set `VITE_API_URL` on Vercel.
+
 ### 3. Run the app in development
 
 Start both servers in separate terminals:
@@ -104,6 +108,32 @@ cd client
 npm run build
 ```
 The compiled static site is generated in `client/dist/`.
+
+## Deployment (Render + Vercel)
+
+### Backend on Render (Web Service)
+- **Root Directory**: `server`
+- **Build Command**: `npm install`
+- **Start Command**: `npm start`
+- **Environment Variables**:
+  - `MONGO_URI` = `your_mongodb_atlas_connection_string`
+  - `JWT_SECRET` = `your_long_random_secret_32_plus_chars`
+  - `CLIENT_URL` = `https://your-vercel-app.vercel.app` (comma-separated if you have multiple frontend origins; trailing slashes are trimmed automatically)
+  - `PORT` is set automatically by Render (the server reads `process.env.PORT`).
+
+> Make sure your MongoDB Atlas **Network Access** allows connections from Render (e.g. `0.0.0.0/0` or Render's outbound IPs). The Express server enables `trust proxy` (`1`) so `express-rate-limit` reads the real client IP behind Render's proxy.
+
+### Frontend on Vercel
+- **Root Directory**: `client`
+- **Framework Preset**: Vite
+- **Build Command**: `npm run build`
+- **Output Directory**: `dist`
+- **Environment Variables**:
+  - `VITE_API_URL` = `https://your-render-service.onrender.com` (used for both Axios REST calls and Socket.io; works with or without a trailing `/api`)
+
+`client/vercel.json` includes an SPA rewrite rule so refreshing `/dashboard`, `/login`, or `/register` serves `index.html` instead of returning a 404.
+
+After Vercel gives you your live URL, add it to `CLIENT_URL` on Render and redeploy/restart Render so CORS and Socket.io allow it.
 
 ## API Overview
 

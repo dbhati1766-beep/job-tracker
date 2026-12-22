@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { io } from "socket.io-client";
-import api, { getApiErrorMessage } from "../api/axios.js";
+import api, { getApiErrorMessage, SOCKET_URL } from "../api/axios.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import Navbar from "../components/Navbar.jsx";
 import StatsCards from "../components/StatsCards.jsx";
@@ -154,7 +154,7 @@ export default function Dashboard() {
   useEffect(() => {
     if (!token) return;
 
-    const socket = io(import.meta.env.VITE_SOCKET_URL || undefined, {
+    const socket = io(SOCKET_URL, {
       auth: { token },
       transports: ["websocket", "polling"],
     });

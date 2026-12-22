@@ -1,5 +1,21 @@
 import axios from "axios";
 
+// Trim trailing slashes so both https://api.example.com and https://api.example.com/api work
+const rawApiUrl = (import.meta.env.VITE_API_URL || "").trim().replace(/\/+$/, "");
+
+// Local dev omits VITE_API_URL and uses Vite's proxy for both /api and /socket.io
+export const API_BASE_URL = rawApiUrl
+  ? rawApiUrl.endsWith("/api")
+    ? rawApiUrl
+    : `${rawApiUrl}/api`
+  : "/api";
+
+export const SOCKET_URL = rawApiUrl
+  ? rawApiUrl.endsWith("/api")
+    ? rawApiUrl.slice(0, -4)
+    : rawApiUrl
+  : undefined;
+
 let unauthorizedHandler = null;
 
 export const setUnauthorizedHandler = (handler) => {
@@ -7,8 +23,7 @@ export const setUnauthorizedHandler = (handler) => {
 };
 
 const api = axios.create({
-  // Vite proxies /api to http://localhost:5000 during development
-  baseURL: import.meta.env.VITE_API_URL || "/api",
+  baseURL: API_BASE_URL,
   headers: {
     "Content-Type": "application/json",
   },
@@ -47,7 +62,7 @@ export const getApiErrorMessage = (error, fallback = "Something went wrong.") =>
     return error.response.data.message;
   }
   if (error?.message === "Network Error") {
-    return "Unable to reach the server. Make sure the backend is running on port 5000.";
+    return "Unable to reach the server. Please check your connection and try again.";
   }
   return fallback;
 };
