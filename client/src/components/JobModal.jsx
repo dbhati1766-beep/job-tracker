@@ -1,18 +1,8 @@
 import { useEffect, useState } from "react";
 import { getApiErrorMessage } from "../api/axios.js";
+import { toDateInputValue } from "../utils/date.js";
 
 const STATUSES = ["Applied", "Interview", "Offer", "Rejected"];
-
-const toDateInputValue = (value) => {
-  if (!value) {
-    return new Date().toISOString().split("T")[0];
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return new Date().toISOString().split("T")[0];
-  }
-  return date.toISOString().split("T")[0];
-};
 
 export default function JobModal({ isOpen, editingJob, onClose, onSave }) {
   const [form, setForm] = useState({
@@ -76,12 +66,33 @@ export default function JobModal({ isOpen, editingJob, onClose, onSave }) {
 
   const validate = () => {
     const errors = {};
-    if (!form.company.trim()) errors.company = "Company name is required.";
-    if (!form.role.trim()) errors.role = "Job role is required.";
-    if (!STATUSES.includes(form.status)) errors.status = "Choose a valid status.";
+    const company = form.company.trim();
+    const role = form.role.trim();
+
+    if (!company) {
+      errors.company = "Company name is required.";
+    } else if (company.length > 120) {
+      errors.company = "Company name must be at most 120 characters.";
+    }
+
+    if (!role) {
+      errors.role = "Job role is required.";
+    } else if (role.length > 120) {
+      errors.role = "Job role must be at most 120 characters.";
+    }
+
+    if (!STATUSES.includes(form.status)) {
+      errors.status = "Choose a valid status.";
+    }
+
     if (form.notes.trim().length > 2000) {
       errors.notes = "Notes must be at most 2000 characters.";
     }
+
+    if (editingJob && !form.appliedDate) {
+      errors.appliedDate = "Please provide a valid applied date.";
+    }
+
     return errors;
   };
 

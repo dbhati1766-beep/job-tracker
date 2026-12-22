@@ -1,6 +1,8 @@
 import { Server } from "socket.io";
+import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import User from "./models/User.js";
+import { createCorsOptions } from "./config/cors.js";
 
 let io = null;
 
@@ -8,10 +10,7 @@ const getUserRoom = (userId) => `user:${String(userId)}`;
 
 export const initSocket = (httpServer) => {
   io = new Server(httpServer, {
-    cors: {
-      origin: process.env.CLIENT_URL || true,
-      methods: ["GET", "POST", "PUT", "DELETE"],
-    },
+    cors: createCorsOptions(),
   });
 
   // Authenticate every incoming socket connection using the existing JWT
@@ -24,7 +23,10 @@ export const initSocket = (httpServer) => {
           ? header.split(" ")[1]
           : null;
 
-      const token = authToken || headerToken;
+      const token =
+        typeof authToken === "string" && authToken.trim()
+          ? authToken.trim()
+          : headerToken;
 
       if (!token) {
         return next(new Error("Authentication required."));
@@ -34,7 +36,21 @@ export const initSocket = (httpServer) => {
         return next(new Error("Server configuration error."));
       }
 
-      const decoded = jwt.verify(token, process.env.JWT_SECRET);
+      let decoded;
+      try {
+        decoded = jwt.verify(token, process.env.JWT_SECRET, {
+          algorithms: ["HS256"],
+        });
+      } catch {
+        return next(new Error("Invalid or expired token."));
+      }
+
+      if (
+        typeof decoded?.userId !== "string" ||
+        !mongoose.isValidObjectId(decoded.userId)
+      ) {
+        return next(new Error("Invalid or expired token."));
+      }
 
       const user = await User.findById(decoded.userId).select("_id");
       if (!user) {
@@ -44,8 +60,9 @@ export const initSocket = (httpServer) => {
       // Store verified user ID on the socket (never trust client-supplied IDs)
       socket.data.userId = user._id.toString();
       return next();
-    } catch {
-      return next(new Error("Invalid or expired token."));
+    } catch (error) {
+      console.error("Socket auth error:", error.message);
+      return next(new Error("Server error during authentication."));
     }
   });
 

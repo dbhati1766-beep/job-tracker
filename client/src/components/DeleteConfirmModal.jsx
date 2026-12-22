@@ -1,4 +1,19 @@
+import { useEffect } from "react";
+
 export default function DeleteConfirmModal({ job, deleting, onCancel, onConfirm }) {
+  useEffect(() => {
+    if (!job) return;
+
+    const onKeyDown = (event) => {
+      if (event.key === "Escape" && !deleting) {
+        onCancel();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [job, deleting, onCancel]);
+
   if (!job) return null;
 
   return (

@@ -1,15 +1,6 @@
-const STATUSES = ["Applied", "Interview", "Offer", "Rejected"];
+import { formatDisplayDate } from "../utils/date.js";
 
-const formatDate = (dateValue) => {
-  if (!dateValue) return "—";
-  const date = new Date(dateValue);
-  if (Number.isNaN(date.getTime())) return "—";
-  return date.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-};
+const STATUSES = ["Applied", "Interview", "Offer", "Rejected"];
 
 export default function JobList({
   jobs,
@@ -58,7 +49,7 @@ export default function JobList({
                       ))}
                     </select>
                   </td>
-                  <td className="job-date">{formatDate(job.appliedDate)}</td>
+                  <td className="job-date">{formatDisplayDate(job.appliedDate)}</td>
                   <td className="job-notes-cell">
                     {job.notes ? (
                       <span className="job-notes" title={job.notes}>
@@ -122,7 +113,7 @@ export default function JobList({
               </div>
 
               <div className="job-card-meta">
-                <span>Applied {formatDate(job.appliedDate)}</span>
+                <span>Applied {formatDisplayDate(job.appliedDate)}</span>
               </div>
 
               {job.notes && <p className="job-card-notes">{job.notes}</p>}

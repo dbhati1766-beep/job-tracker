@@ -6,7 +6,9 @@ import authMiddleware from "../middleware/authMiddleware.js";
 
 const router = express.Router();
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_REGEX = /^[^\s@.]+(?:\.[^\s@.]+)*@[^\s@.]+(?:\.[^\s@.]+)+$/;
+const MAX_EMAIL_LENGTH = 254;
+const MAX_PASSWORD_LENGTH = 128;
 
 const formatUser = (user) => ({
   id: user._id,
@@ -17,11 +19,13 @@ const formatUser = (user) => ({
 });
 
 const createToken = (userId) => {
-  if (!process.env.JWT_SECRET) {
-    throw new Error("JWT_SECRET is missing in server/.env");
+  const secret = process.env.JWT_SECRET;
+  if (!secret || secret.includes("your_super_secret_jwt_key")) {
+    throw new Error("JWT_SECRET is missing or still a placeholder in server/.env");
   }
 
-  return jwt.sign({ userId }, process.env.JWT_SECRET, {
+  return jwt.sign({ userId: String(userId) }, secret, {
+    algorithm: "HS256",
     expiresIn: "7d",
   });
 };
@@ -54,7 +58,7 @@ const validateRegisterInput = (body = {}) => {
 
   if (!email) {
     errors.email = "Email is required.";
-  } else if (!EMAIL_REGEX.test(email)) {
+  } else if (email.length > MAX_EMAIL_LENGTH || !EMAIL_REGEX.test(email)) {
     errors.email = "Please enter a valid email address.";
   }
 
@@ -62,7 +66,7 @@ const validateRegisterInput = (body = {}) => {
     errors.password = "Password is required.";
   } else if (password.length < 6) {
     errors.password = "Password must be at least 6 characters.";
-  } else if (password.length > 128) {
+  } else if (password.length > MAX_PASSWORD_LENGTH) {
     errors.password = "Password must be at most 128 characters.";
   }
 
@@ -77,12 +81,14 @@ const validateLoginInput = (body = {}) => {
 
   if (!email) {
     errors.email = "Email is required.";
-  } else if (!EMAIL_REGEX.test(email)) {
+  } else if (email.length > MAX_EMAIL_LENGTH || !EMAIL_REGEX.test(email)) {
     errors.email = "Please enter a valid email address.";
   }
 
   if (!password) {
     errors.password = "Password is required.";
+  } else if (password.length > MAX_PASSWORD_LENGTH) {
+    errors.password = "Password must be at most 128 characters.";
   }
 
   return { errors, cleanData: { email, password } };

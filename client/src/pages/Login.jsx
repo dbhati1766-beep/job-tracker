@@ -3,6 +3,8 @@ import { Link, Navigate, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import { getApiErrorMessage } from "../api/axios.js";
 
+const EMAIL_REGEX = /^[^\s@.]+(?:\.[^\s@.]+)*@[^\s@.]+(?:\.[^\s@.]+)+$/;
+
 export default function Login() {
   const { login, isAuthenticated, authLoading } = useAuth();
   const navigate = useNavigate();
@@ -28,8 +30,17 @@ export default function Login() {
   const handleSubmit = async (event) => {
     event.preventDefault();
     const errors = {};
-    if (!form.email.trim()) errors.email = "Email is required.";
-    if (!form.password) errors.password = "Password is required.";
+    const email = form.email.trim();
+    if (!email) {
+      errors.email = "Email is required.";
+    } else if (email.length > 254 || !EMAIL_REGEX.test(email)) {
+      errors.email = "Please enter a valid email address.";
+    }
+    if (!form.password) {
+      errors.password = "Password is required.";
+    } else if (form.password.length > 128) {
+      errors.password = "Password must be at most 128 characters.";
+    }
 
     if (Object.keys(errors).length > 0) {
       setFieldErrors(errors);

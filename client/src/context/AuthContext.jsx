@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import api from "../api/axios.js";
+import api, { setUnauthorizedHandler } from "../api/axios.js";
 
 const AuthContext = createContext(null);
 
@@ -19,6 +19,35 @@ export function AuthProvider({ children }) {
     setToken(newToken);
     setUser(newUser);
   }, []);
+
+  // Clear session cleanly whenever any protected API returns 401
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      clearSession();
+    });
+    return () => {
+      setUnauthorizedHandler(null);
+    };
+  }, [clearSession]);
+
+  // Keep logout/login synced across open browser tabs via localStorage events
+  useEffect(() => {
+    const handleStorage = (event) => {
+      if (event.key !== "token") return;
+      if (!event.newValue) {
+        setToken(null);
+        setUser(null);
+        setAuthLoading(false);
+      } else if (event.newValue !== token) {
+        setToken(event.newValue);
+        setUser(null);
+        setAuthLoading(true);
+      }
+    };
+
+    window.addEventListener("storage", handleStorage);
+    return () => window.removeEventListener("storage", handleStorage);
+  }, [token]);
 
   // Verify the saved token on initial page load using GET /api/auth/me
   useEffect(() => {

@@ -20,10 +20,49 @@ const ensureDatabaseConnected = (res) => {
   return true;
 };
 
+const DATE_ONLY_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
+const ISO_DATETIME_REGEX =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
 const parseValidDate = (value) => {
-  if (typeof value !== "string" && !(value instanceof Date)) return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+
+  const dateOnlyMatch = DATE_ONLY_REGEX.exec(trimmed);
+  if (dateOnlyMatch) {
+    const year = Number(dateOnlyMatch[1]);
+    const month = Number(dateOnlyMatch[2]);
+    const day = Number(dateOnlyMatch[3]);
+    const date = new Date(Date.UTC(year, month - 1, day));
+
+    // Reject rolled-over invalid calendar dates such as 2026-02-31
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() + 1 !== month ||
+      date.getUTCDate() !== day
+    ) {
+      return null;
+    }
+    return date;
+  }
+
+  if (!ISO_DATETIME_REGEX.test(trimmed)) return null;
+  const date = new Date(trimmed);
+  if (Number.isNaN(date.getTime())) return null;
+
+  // Guard against rolled-over calendar dates inside ISO timestamps too
+  const [datePart] = trimmed.split("T");
+  const [year, month, day] = datePart.split("-").map(Number);
+  const checkDate = new Date(Date.UTC(year, month - 1, day));
+  if (
+    checkDate.getUTCFullYear() !== year ||
+    checkDate.getUTCMonth() + 1 !== month ||
+    checkDate.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return date;
 };
 
 const validateJobInput = (body = {}, { isUpdate = false } = {}) => {
@@ -60,12 +99,16 @@ const validateJobInput = (body = {}, { isUpdate = false } = {}) => {
     }
   }
 
-  if (body.appliedDate !== undefined && body.appliedDate !== "") {
-    const parsedDate = parseValidDate(body.appliedDate);
-    if (!parsedDate) {
-      errors.appliedDate = "Please provide a valid appliedDate.";
+  if (body.appliedDate !== undefined) {
+    if (!isUpdate && body.appliedDate === "") {
+      // Allow omitting appliedDate on create (defaults to now in Job model)
     } else {
-      cleanData.appliedDate = parsedDate;
+      const parsedDate = parseValidDate(body.appliedDate);
+      if (!parsedDate) {
+        errors.appliedDate = "Please provide a valid appliedDate (YYYY-MM-DD).";
+      } else {
+        cleanData.appliedDate = parsedDate;
+      }
     }
   }
 
@@ -180,7 +223,10 @@ router.get("/", async (req, res) => {
     const filter = { userId: req.user._id };
 
     if (req.query.status !== undefined && req.query.status !== "") {
-      if (!JOB_STATUSES.includes(req.query.status)) {
+      if (
+        typeof req.query.status !== "string" ||
+        !JOB_STATUSES.includes(req.query.status)
+      ) {
         return res.status(400).json({
           message: `Invalid status filter. Must be one of: ${JOB_STATUSES.join(", ")}.`,
         });

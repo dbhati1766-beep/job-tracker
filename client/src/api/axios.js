@@ -1,5 +1,11 @@
 import axios from "axios";
 
+let unauthorizedHandler = null;
+
+export const setUnauthorizedHandler = (handler) => {
+  unauthorizedHandler = handler;
+};
+
 const api = axios.create({
   // Vite proxies /api to http://localhost:5000 during development
   baseURL: import.meta.env.VITE_API_URL || "/api",
@@ -18,6 +24,22 @@ api.interceptors.request.use(
     return config;
   },
   (error) => Promise.reject(error)
+);
+
+// Clear expired/invalid sessions automatically on 401 (except login/register attempts)
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const url = error?.config?.url || "";
+    const isAuthAttempt = url.includes("/auth/login") || url.includes("/auth/register");
+
+    if (status === 401 && !isAuthAttempt && typeof unauthorizedHandler === "function") {
+      unauthorizedHandler();
+    }
+
+    return Promise.reject(error);
+  }
 );
 
 export const getApiErrorMessage = (error, fallback = "Something went wrong.") => {

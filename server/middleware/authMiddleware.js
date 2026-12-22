@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import jwt from "jsonwebtoken";
 import User from "../models/User.js";
 
@@ -26,7 +27,18 @@ const authMiddleware = async (req, res, next) => {
     }
 
     // Verify the token signature and expiration using JWT_SECRET from server/.env
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: ["HS256"],
+    });
+
+    if (
+      typeof decoded?.userId !== "string" ||
+      !mongoose.isValidObjectId(decoded.userId)
+    ) {
+      return res.status(401).json({
+        message: "Invalid token. Please log in again.",
+      });
+    }
 
     // Load the user from MongoDB (excluding the password field)
     const user = await User.findById(decoded.userId).select("-password");
@@ -45,7 +57,7 @@ const authMiddleware = async (req, res, next) => {
         message: "Token has expired. Please log in again.",
       });
     }
-    if (error.name === "JsonWebTokenError") {
+    if (error.name === "JsonWebTokenError" || error.name === "NotBeforeError") {
       return res.status(401).json({
         message: "Invalid token. Please log in again.",
       });

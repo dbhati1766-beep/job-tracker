@@ -32,7 +32,7 @@ const sortJobsNewestFirst = (list) =>
   });
 
 export default function Dashboard() {
-  const { token } = useAuth();
+  const { token, logout } = useAuth();
   const [jobs, setJobs] = useState([]);
   const [stats, setStats] = useState(EMPTY_STATS);
   const [total, setTotal] = useState(0);
@@ -41,12 +41,14 @@ export default function Dashboard() {
 
   const statusFilterRef = useRef(statusFilter);
   const socketRef = useRef(null);
+  const jobsRequestIdRef = useRef(0);
 
   useEffect(() => {
     statusFilterRef.current = statusFilter;
   }, [statusFilter]);
 
   const [loading, setLoading] = useState(true);
+  const [statsLoading, setStatsLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
 
@@ -57,36 +59,96 @@ export default function Dashboard() {
   const [jobToDelete, setJobToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
+  const applyJobChange = useCallback((action, job, jobId) => {
+    const activeFilter = statusFilterRef.current;
+
+    setJobs((prevJobs) => {
+      if (action === "deleted" && jobId) {
+        return prevJobs.filter((item) => item._id !== jobId);
+      }
+
+      if ((action === "created" || action === "updated") && job) {
+        const matchesFilter = !activeFilter || job.status === activeFilter;
+        const withoutCurrent = prevJobs.filter((item) => item._id !== job._id);
+
+        if (!matchesFilter) {
+          return withoutCurrent;
+        }
+
+        return sortJobsNewestFirst([job, ...withoutCurrent]);
+      }
+
+      return prevJobs;
+    });
+  }, []);
+
   const fetchStats = useCallback(async () => {
-    const res = await api.get("/jobs/stats");
-    setStats(res.data.stats || EMPTY_STATS);
-    setTotal(res.data.total ?? 0);
+    try {
+      const res = await api.get("/jobs/stats");
+      setStats(res.data.stats || EMPTY_STATS);
+      setTotal(res.data.total ?? 0);
+    } finally {
+      setStatsLoading(false);
+    }
   }, []);
 
   const fetchJobs = useCallback(async (filter) => {
+    const requestId = ++jobsRequestIdRef.current;
     const params = filter ? { status: filter } : undefined;
     const res = await api.get("/jobs", { params });
-    setJobs(res.data.jobs || []);
+
+    // Ignore stale responses if the user switched filters quickly
+    if (requestId === jobsRequestIdRef.current) {
+      setJobs(res.data.jobs || []);
+    }
   }, []);
 
-  const loadDashboard = useCallback(
-    async (filter = statusFilter) => {
+  const loadJobs = useCallback(
+    async (filter = statusFilterRef.current) => {
+      const requestId = ++jobsRequestIdRef.current;
       setLoading(true);
       setError("");
       try {
-        await Promise.all([fetchJobs(filter), fetchStats()]);
+        const params = filter ? { status: filter } : undefined;
+        const res = await api.get("/jobs", { params });
+        if (requestId === jobsRequestIdRef.current) {
+          setJobs(res.data.jobs || []);
+        }
       } catch (err) {
-        setError(getApiErrorMessage(err, "Failed to load your job applications."));
+        if (requestId === jobsRequestIdRef.current) {
+          setError(getApiErrorMessage(err, "Failed to load your job applications."));
+        }
       } finally {
-        setLoading(false);
+        if (requestId === jobsRequestIdRef.current) {
+          setLoading(false);
+        }
       }
     },
-    [fetchJobs, fetchStats, statusFilter]
+    []
   );
 
+  const loadDashboard = useCallback(
+    async (filter = statusFilterRef.current) => {
+      setStatsLoading(true);
+      await Promise.all([
+        loadJobs(filter),
+        fetchStats().catch(() => {
+          // Job list error state already handles general connectivity errors
+        }),
+      ]);
+    },
+    [loadJobs, fetchStats]
+  );
+
+  // Load stats once on initial mount
   useEffect(() => {
-    loadDashboard(statusFilter);
-  }, [statusFilter, loadDashboard]);
+    fetchStats().catch(() => {});
+  }, [fetchStats]);
+
+  // Reload job list whenever the status filter changes
+  useEffect(() => {
+    loadJobs(statusFilter);
+  }, [statusFilter, loadJobs]);
 
   // Connect Socket.io with the logged-in user's JWT for live cross-tab updates
   useEffect(() => {
@@ -112,47 +174,41 @@ export default function Dashboard() {
       Promise.all([fetchJobs(statusFilterRef.current), fetchStats()]).catch(() => {});
     };
 
+    const handleConnectError = (err) => {
+      setLiveConnected(false);
+      const authErrors = [
+        "Authentication required.",
+        "Invalid or expired token.",
+        "User no longer exists.",
+      ];
+      if (authErrors.includes(err?.message)) {
+        logout();
+      }
+    };
+
     const handleJobsUpdated = ({ action, job, jobId, stats: nextStats, total: nextTotal }) => {
       if (nextStats) setStats(nextStats);
       if (typeof nextTotal === "number") setTotal(nextTotal);
-
-      const activeFilter = statusFilterRef.current;
-
-      setJobs((prevJobs) => {
-        if (action === "deleted" && jobId) {
-          return prevJobs.filter((item) => item._id !== jobId);
-        }
-
-        if ((action === "created" || action === "updated") && job) {
-          const matchesFilter = !activeFilter || job.status === activeFilter;
-          const withoutCurrent = prevJobs.filter((item) => item._id !== job._id);
-
-          if (!matchesFilter) {
-            return withoutCurrent;
-          }
-
-          return sortJobsNewestFirst([job, ...withoutCurrent]);
-        }
-
-        return prevJobs;
-      });
+      applyJobChange(action, job, jobId);
     };
 
     socket.on("connect", handleConnect);
     socket.on("disconnect", handleDisconnect);
+    socket.on("connect_error", handleConnectError);
     socket.on("jobs:updated", handleJobsUpdated);
     socket.io.on("reconnect", handleReconnect);
 
     return () => {
       socket.off("connect", handleConnect);
       socket.off("disconnect", handleDisconnect);
+      socket.off("connect_error", handleConnectError);
       socket.off("jobs:updated", handleJobsUpdated);
       socket.io.off("reconnect", handleReconnect);
       socket.disconnect();
       socketRef.current = null;
       setLiveConnected(false);
     };
-  }, [token, fetchJobs, fetchStats]);
+  }, [token, logout, fetchJobs, fetchStats, applyJobChange]);
 
   const openAddModal = () => {
     setActionError("");
@@ -173,13 +229,15 @@ export default function Dashboard() {
 
   const handleSaveJob = async (payload) => {
     if (editingJob) {
-      await api.put(`/jobs/${editingJob._id}`, payload);
+      const res = await api.put(`/jobs/${editingJob._id}`, payload);
+      applyJobChange("updated", res.data.job);
     } else {
-      await api.post("/jobs", payload);
+      const res = await api.post("/jobs", payload);
+      applyJobChange("created", res.data.job);
     }
     closeModal();
     if (!socketRef.current?.connected) {
-      await loadDashboard(statusFilter);
+      await fetchStats();
     }
   };
 
@@ -187,9 +245,10 @@ export default function Dashboard() {
     setUpdatingStatusId(jobId);
     setActionError("");
     try {
-      await api.put(`/jobs/${jobId}`, { status: newStatus });
+      const res = await api.put(`/jobs/${jobId}`, { status: newStatus });
+      applyJobChange("updated", res.data.job);
       if (!socketRef.current?.connected) {
-        await Promise.all([fetchJobs(statusFilter), fetchStats()]);
+        await fetchStats();
       }
     } catch (err) {
       setActionError(getApiErrorMessage(err, "Could not update status."));
@@ -204,9 +263,10 @@ export default function Dashboard() {
     setActionError("");
     try {
       await api.delete(`/jobs/${jobToDelete._id}`);
+      applyJobChange("deleted", null, jobToDelete._id);
       setJobToDelete(null);
       if (!socketRef.current?.connected) {
-        await Promise.all([fetchJobs(statusFilter), fetchStats()]);
+        await fetchStats();
       }
     } catch (err) {
       setActionError(getApiErrorMessage(err, "Could not delete job application."));
@@ -259,7 +319,7 @@ export default function Dashboard() {
         <StatsCards
           stats={stats}
           total={total}
-          loading={loading}
+          loading={statsLoading}
           activeFilter={statusFilter}
           onFilterSelect={setStatusFilter}
         />
