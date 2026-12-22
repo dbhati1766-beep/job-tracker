@@ -1,3 +1,4 @@
+import http from "http";
 import path from "path";
 import { fileURLToPath } from "url";
 import express from "express";
@@ -6,6 +7,7 @@ import cors from "cors";
 import dotenv from "dotenv";
 import authRoutes from "./routes/authRoutes.js";
 import jobRoutes from "./routes/jobRoutes.js";
+import { initSocket } from "./socket.js";
 
 // Resolve server/.env reliably even if the server is started from the root folder
 const __filename = fileURLToPath(import.meta.url);
@@ -13,6 +15,8 @@ const __dirname = path.dirname(__filename);
 dotenv.config({ path: path.join(__dirname, ".env") });
 
 const app = express();
+const httpServer = http.createServer(app);
+initSocket(httpServer);
 const PORT = process.env.PORT || 5000;
 
 // Basic middleware
@@ -67,7 +71,7 @@ const startServer = async () => {
     }
   }
 
-  app.listen(PORT, () => {
+  httpServer.listen(PORT, () => {
     console.log(`Server running on http://localhost:${PORT}`);
   });
 };

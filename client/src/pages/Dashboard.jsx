@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { io } from "socket.io-client";
 import api, { getApiErrorMessage } from "../api/axios.js";
+import { useAuth } from "../context/AuthContext.jsx";
 import Navbar from "../components/Navbar.jsx";
 import StatsCards from "../components/StatsCards.jsx";
 import JobList from "../components/JobList.jsx";
@@ -21,11 +23,28 @@ const FILTER_OPTIONS = [
   { value: "Rejected", label: "Rejected" },
 ];
 
+const sortJobsNewestFirst = (list) =>
+  [...list].sort((a, b) => {
+    const appliedDiff =
+      new Date(b.appliedDate || 0).getTime() - new Date(a.appliedDate || 0).getTime();
+    if (appliedDiff !== 0) return appliedDiff;
+    return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime();
+  });
+
 export default function Dashboard() {
+  const { token } = useAuth();
   const [jobs, setJobs] = useState([]);
   const [stats, setStats] = useState(EMPTY_STATS);
   const [total, setTotal] = useState(0);
   const [statusFilter, setStatusFilter] = useState("");
+  const [liveConnected, setLiveConnected] = useState(false);
+
+  const statusFilterRef = useRef(statusFilter);
+  const socketRef = useRef(null);
+
+  useEffect(() => {
+    statusFilterRef.current = statusFilter;
+  }, [statusFilter]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -69,6 +88,72 @@ export default function Dashboard() {
     loadDashboard(statusFilter);
   }, [statusFilter, loadDashboard]);
 
+  // Connect Socket.io with the logged-in user's JWT for live cross-tab updates
+  useEffect(() => {
+    if (!token) return;
+
+    const socket = io(import.meta.env.VITE_SOCKET_URL || undefined, {
+      auth: { token },
+      transports: ["websocket", "polling"],
+    });
+
+    socketRef.current = socket;
+
+    const handleConnect = () => {
+      setLiveConnected(true);
+    };
+
+    const handleDisconnect = () => {
+      setLiveConnected(false);
+    };
+
+    const handleReconnect = () => {
+      // Sync once after reconnecting in case changes occurred while offline
+      Promise.all([fetchJobs(statusFilterRef.current), fetchStats()]).catch(() => {});
+    };
+
+    const handleJobsUpdated = ({ action, job, jobId, stats: nextStats, total: nextTotal }) => {
+      if (nextStats) setStats(nextStats);
+      if (typeof nextTotal === "number") setTotal(nextTotal);
+
+      const activeFilter = statusFilterRef.current;
+
+      setJobs((prevJobs) => {
+        if (action === "deleted" && jobId) {
+          return prevJobs.filter((item) => item._id !== jobId);
+        }
+
+        if ((action === "created" || action === "updated") && job) {
+          const matchesFilter = !activeFilter || job.status === activeFilter;
+          const withoutCurrent = prevJobs.filter((item) => item._id !== job._id);
+
+          if (!matchesFilter) {
+            return withoutCurrent;
+          }
+
+          return sortJobsNewestFirst([job, ...withoutCurrent]);
+        }
+
+        return prevJobs;
+      });
+    };
+
+    socket.on("connect", handleConnect);
+    socket.on("disconnect", handleDisconnect);
+    socket.on("jobs:updated", handleJobsUpdated);
+    socket.io.on("reconnect", handleReconnect);
+
+    return () => {
+      socket.off("connect", handleConnect);
+      socket.off("disconnect", handleDisconnect);
+      socket.off("jobs:updated", handleJobsUpdated);
+      socket.io.off("reconnect", handleReconnect);
+      socket.disconnect();
+      socketRef.current = null;
+      setLiveConnected(false);
+    };
+  }, [token, fetchJobs, fetchStats]);
+
   const openAddModal = () => {
     setActionError("");
     setEditingJob(null);
@@ -93,7 +178,9 @@ export default function Dashboard() {
       await api.post("/jobs", payload);
     }
     closeModal();
-    await loadDashboard(statusFilter);
+    if (!socketRef.current?.connected) {
+      await loadDashboard(statusFilter);
+    }
   };
 
   const handleStatusChange = async (jobId, newStatus) => {
@@ -101,7 +188,9 @@ export default function Dashboard() {
     setActionError("");
     try {
       await api.put(`/jobs/${jobId}`, { status: newStatus });
-      await Promise.all([fetchJobs(statusFilter), fetchStats()]);
+      if (!socketRef.current?.connected) {
+        await Promise.all([fetchJobs(statusFilter), fetchStats()]);
+      }
     } catch (err) {
       setActionError(getApiErrorMessage(err, "Could not update status."));
     } finally {
@@ -116,7 +205,9 @@ export default function Dashboard() {
     try {
       await api.delete(`/jobs/${jobToDelete._id}`);
       setJobToDelete(null);
-      await Promise.all([fetchJobs(statusFilter), fetchStats()]);
+      if (!socketRef.current?.connected) {
+        await Promise.all([fetchJobs(statusFilter), fetchStats()]);
+      }
     } catch (err) {
       setActionError(getApiErrorMessage(err, "Could not delete job application."));
     } finally {
@@ -131,7 +222,20 @@ export default function Dashboard() {
       <main className="dashboard-main">
         <div className="page-header">
           <div>
-            <h1>Applications</h1>
+            <div className="title-row">
+              <h1>Applications</h1>
+              <span
+                className={`live-badge ${liveConnected ? "live-on" : ""}`}
+                title={
+                  liveConnected
+                    ? "Real-time sync connected across open tabs"
+                    : "Connecting to live updates..."
+                }
+              >
+                <span className="live-dot" aria-hidden="true" />
+                {liveConnected ? "Live" : "Offline"}
+              </span>
+            </div>
             <p className="muted-text">
               Track every role, interview, and offer in one workspace.
             </p>

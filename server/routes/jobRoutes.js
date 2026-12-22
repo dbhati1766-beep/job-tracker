@@ -2,6 +2,7 @@ import express from "express";
 import mongoose from "mongoose";
 import Job, { JOB_STATUSES } from "../models/Job.js";
 import authMiddleware from "../middleware/authMiddleware.js";
+import { emitToUser } from "../socket.js";
 
 const router = express.Router();
 
@@ -81,32 +82,54 @@ const validateJobInput = (body = {}, { isUpdate = false } = {}) => {
   return { errors, cleanData };
 };
 
+// Reusable helper so REST stats and Socket.io events always match
+const getUserJobStats = async (userId) => {
+  const counts = await Job.aggregate([
+    { $match: { userId } },
+    { $group: { _id: "$status", count: { $sum: 1 } } },
+  ]);
+
+  const stats = {
+    Applied: 0,
+    Interview: 0,
+    Offer: 0,
+    Rejected: 0,
+  };
+
+  let total = 0;
+  for (const item of counts) {
+    if (Object.hasOwn(stats, item._id)) {
+      stats[item._id] = item.count;
+    }
+    total += item.count;
+  }
+
+  return { stats, total };
+};
+
+const emitJobsUpdated = async (userId, { action, job = null, jobId = null }) => {
+  try {
+    const { stats, total } = await getUserJobStats(userId);
+    emitToUser(userId, "jobs:updated", {
+      action,
+      job,
+      jobId: jobId ? String(jobId) : job ? String(job._id) : null,
+      stats,
+      total,
+    });
+  } catch (error) {
+    // Don't fail the REST request if emitting the live update throws
+    console.error("Socket emit error:", error.message);
+  }
+};
+
 // GET /api/jobs/stats — count the logged-in user's jobs by status
 // Keep this route ABOVE /:id so Express doesn't treat "stats" as a job ID
 router.get("/stats", async (req, res) => {
   try {
     if (!ensureDatabaseConnected(res)) return;
 
-    const counts = await Job.aggregate([
-      { $match: { userId: req.user._id } },
-      { $group: { _id: "$status", count: { $sum: 1 } } },
-    ]);
-
-    const stats = {
-      Applied: 0,
-      Interview: 0,
-      Offer: 0,
-      Rejected: 0,
-    };
-
-    let total = 0;
-    for (const item of counts) {
-      if (Object.hasOwn(stats, item._id)) {
-        stats[item._id] = item.count;
-      }
-      total += item.count;
-    }
-
+    const { stats, total } = await getUserJobStats(req.user._id);
     return res.status(200).json({ stats, total });
   } catch (error) {
     console.error("Job stats error:", error.message);
@@ -129,6 +152,8 @@ router.post("/", async (req, res) => {
       ...cleanData,
       userId: req.user._id,
     });
+
+    await emitJobsUpdated(req.user._id, { action: "created", job });
 
     return res.status(201).json({
       message: "Job application created.",
@@ -230,6 +255,8 @@ router.put("/:id", async (req, res) => {
       return res.status(404).json({ message: "Job application not found." });
     }
 
+    await emitJobsUpdated(req.user._id, { action: "updated", job });
+
     return res.status(200).json({
       message: "Job application updated.",
       job,
@@ -264,6 +291,8 @@ router.delete("/:id", async (req, res) => {
     if (!job) {
       return res.status(404).json({ message: "Job application not found." });
     }
+
+    await emitJobsUpdated(req.user._id, { action: "deleted", jobId: job._id });
 
     return res.status(200).json({
       message: "Job application deleted.",

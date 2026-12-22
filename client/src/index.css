@@ -493,6 +493,42 @@ textarea {
   margin-bottom: 0.2rem;
 }
 
+.title-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 0.18rem 0.58rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--text-soft);
+}
+
+.live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: #94a3b8;
+}
+
+.live-badge.live-on {
+  border-color: var(--offer-border);
+  background-color: var(--offer-bg);
+  color: var(--offer-text);
+}
+
+.live-badge.live-on .live-dot {
+  background-color: #10b981;
+}
+
 /* Stats Cards */
 .stats-grid {
   display: grid;
